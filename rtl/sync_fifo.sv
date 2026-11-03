@@ -18,6 +18,9 @@ module sync_fifo #(
 
     localparam int unsigned PTR_WIDTH = (DEPTH <= 1) ? 1 : $clog2(DEPTH);
 
+`ifdef FIFO_BLOCK_RAM
+    (* ram_style = "block" *)
+`endif
     logic [DATA_WIDTH-1:0] mem [0:DEPTH-1];
     logic [PTR_WIDTH-1:0]  wptr;
     logic [PTR_WIDTH-1:0]  rptr;
@@ -25,8 +28,25 @@ module sync_fifo #(
     logic push_accept;
     logic pop_accept;
 
-    assign full  = (count == DEPTH);
+`ifdef FIFO_REGISTER_FLAGS
+    localparam int unsigned COUNT_WIDTH = $clog2(DEPTH+1);
+    // Predict boundary flags from the current occupancy and accepted transfers.
+    always_ff @(posedge clk) begin
+        if (!rst_n) begin
+            full  <= 1'b0;
+            empty <= 1'b1;
+        end else if (push_accept && !pop_accept) begin
+            full  <= (count == COUNT_WIDTH'(DEPTH-1));
+            empty <= 1'b0;
+        end else if (pop_accept && !push_accept) begin
+            full  <= 1'b0;
+            empty <= (count == COUNT_WIDTH'(1));
+        end
+    end
+`else
+    assign full  = (count == $clog2(DEPTH+1)'(DEPTH));
     assign empty = (count == 0);
+`endif
 
     // Accepted operations are based on the state before the active clock edge.
     assign push_accept = push && !full;
@@ -52,7 +72,7 @@ module sync_fifo #(
             if (push_accept) begin
                 mem[wptr] <= din;
 
-                if (wptr == DEPTH-1)
+                if (wptr == PTR_WIDTH'(DEPTH-1))
                     wptr <= '0;
                 else
                     wptr <= wptr + 1'b1;
@@ -63,7 +83,7 @@ module sync_fifo #(
             if (pop_accept) begin
                 dout <= mem[rptr];
 
-                if (rptr == DEPTH-1)
+                if (rptr == PTR_WIDTH'(DEPTH-1))
                     rptr <= '0;
                 else
                     rptr <= rptr + 1'b1;

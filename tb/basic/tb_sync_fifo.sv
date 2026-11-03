@@ -50,10 +50,14 @@ module tb_sync_fifo;
     // 3 occupancy classes x 4 request combinations.
     bit cov_cross[0:2][0:3];
 
-    sync_fifo #(
+    sync_fifo
+`ifndef FIFO_NETLIST
+    #(
         .DEPTH      (DEPTH),
         .DATA_WIDTH (DATA_WIDTH)
-    ) dut (
+    )
+`endif
+    dut (
         .clk   (clk),
         .rst_n (rst_n),
         .push  (push),

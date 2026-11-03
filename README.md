@@ -4,6 +4,59 @@ I developed this SystemVerilog project for a parameterized **single-clock synchr
 
 I implemented the design using the counter-based synchronous FIFO architecture: one common clock is used for read and write, writes occur only when the FIFO is not full, reads occur only when it is not empty, and `count` determines the `full`/`empty` conditions.
 
+## Bounded formal check
+
+Run `make formal` with Yosys 0.33. The SAT solver compares both RTL variants
+against a two-entry shift queue (4-bit data) for 12 steps. The first edge
+requires synchronous reset. Later reset, push, pop and data are unrestricted.
+Assertions check occupancy, flags, FIFO order and output hold. This covers
+the stated bound and configuration only. See `build/formal-*.log`.
+
+## FPGA timing optimization
+
+[Compare four implementations across 40 place-and-route runs](docs/ICE40_TIMING.md).
+Run `make optimized` for the registered-flag RTL regression and `make benchmark`
+for netlist tests and post-route timing. The combined 8x8 design trades one
+RAM block for 82 fewer logic cells and a 39.9% higher median estimated Fmax.
+
+## Verilator regression and FPGA implementation
+
+Run from the repository root on Ubuntu 24.04 or WSL 2:
+
+```bash
+sudo apt-get install build-essential verilator iverilog yosys nextpnr-ice40
+make lint basic synth
+make matrix
+make cpp DEPTH=3 WIDTH=13 SEED=123
+make route
+```
+
+[The C++ scoreboard](tb/cpp/fifo_test.cpp) compares registered output, occupancy
+and flags after every rising edge with a queue model. A rejected pop must hold
+the previous output. Directed cycles cover underflow, overflow, simultaneous
+push/pop at both boundaries, wraparound and reset while occupied. Each run
+adds 10,000 pseudorandom cycles and drains the queue. The model supports
+1–32 data bits. A mismatch prints the seed and first failing cycle.
+
+| Depth | Data bits | Total cycles, seed 42 | Result |
+|---:|---:|---:|:---|
+| 1 | 1 | 10,011 | PASS |
+| 3 | 13 | 10,020 | PASS |
+| 8 | 8 | 10,041 | PASS |
+| 17 | 32 | 10,083 | PASS |
+
+The local run used Verilator 5.020. GitHub Actions runs the same four
+configurations with the runner's installed version.
+
+### iCE40 timing experiment
+
+`make route` uses the RTL defaults (8 entries × 8 bits), Yosys 0.33 and
+nextpnr-ice40 0.6 in the recorded run. Target: HX8K-CT256, seed 1, 100 MHz.
+The design used 148 of 7,680 logic cells. The final clock estimate after
+routing was **167.36 MHz**. Inspect `build/route.log` and `build/timing.json`.
+Pins were assigned automatically. This estimate covers internal clock paths
+only. Board I/O timing and hardware operation remain unverified.
+
 ## Architecture
 
 ```text
